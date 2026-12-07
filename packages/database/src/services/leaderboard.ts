@@ -127,6 +127,17 @@ export interface RepoLeaderboardEntry {
   isRegistered: boolean;
 }
 
+export interface MonthlyLeaderboardEntry {
+  githubUsername: string;
+  name: string | null;
+  image: string | null;
+  commits: number;
+  pushes: number;
+  mergedPullRequests: number;
+  rank: number;
+  isRegistered: boolean;
+}
+
 /** Joins profile name/avatar onto rows grouped by GitHub login, for consistent rendering with the global leaderboard. */
 async function attachProfiles(
   rows: { authorLogin: string; _count: { authorLogin: number } }[],
@@ -162,23 +173,73 @@ export async function getProjectLeaderboard(projectId: string, limit = 50): Prom
   return attachProfiles(grouped);
 }
 
-export async function getMonthlyLeaderboard(limit = 50): Promise<RepoLeaderboardEntry[]> {
-  const startOfMonth = new Date();
-  startOfMonth.setDate(1);
-  startOfMonth.setHours(0, 0, 0, 0);
+export async function getMonthlyLeaderboard(limit = 50): Promise<MonthlyLeaderboardEntry[]> {
+  const now = new Date();
+  const startOfMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const botFilter = { not: { endsWith: "[bot]" } };
 
-  const grouped = await prisma.githubIssue.groupBy({
-    by: ["authorLogin"],
-    where: {
-      isPullRequest: true,
-      isMerged: true,
-      mergedAt: { gte: startOfMonth },
-      NOT: { authorLogin: { endsWith: "[bot]" } },
-    },
-    _count: { authorLogin: true },
-    orderBy: { _count: { authorLogin: "desc" } },
-    take: limit,
+  const [commitRows, pushRows, mergedPRRows] = await Promise.all([
+    prisma.githubCommit.groupBy({
+      by: ["authorLogin"],
+      where: { committedAt: { gte: startOfMonth }, authorLogin: botFilter },
+      _count: { authorLogin: true },
+    }),
+    prisma.githubPush.groupBy({
+      by: ["pusherLogin"],
+      where: { pushedAt: { gte: startOfMonth }, pusherLogin: botFilter },
+      _count: { pusherLogin: true },
+    }),
+    prisma.githubIssue.groupBy({
+      by: ["authorLogin"],
+      where: {
+        isPullRequest: true,
+        isMerged: true,
+        mergedAt: { gte: startOfMonth },
+        authorLogin: botFilter,
+      },
+      _count: { authorLogin: true },
+    }),
+  ]);
+
+  const activityByLogin = new Map<string, Omit<MonthlyLeaderboardEntry, "rank" | "name" | "image" | "isRegistered">>();
+  const addActivity = (
+    login: string,
+    activity: "commits" | "pushes" | "mergedPullRequests",
+    count: number,
+  ) => {
+    const entry = activityByLogin.get(login) ?? {
+      githubUsername: login,
+      commits: 0,
+      pushes: 0,
+      mergedPullRequests: 0,
+    };
+    entry[activity] = count;
+    activityByLogin.set(login, entry);
+  };
+
+  for (const row of commitRows) addActivity(row.authorLogin, "commits", row._count.authorLogin);
+  for (const row of pushRows) addActivity(row.pusherLogin, "pushes", row._count.pusherLogin);
+  for (const row of mergedPRRows) addActivity(row.authorLogin, "mergedPullRequests", row._count.authorLogin);
+
+  const activityEntries = [...activityByLogin.values()]
+    .sort((a, b) =>
+      (b.commits + b.pushes + b.mergedPullRequests) - (a.commits + a.pushes + a.mergedPullRequests),
+    )
+    .slice(0, limit);
+  const profiles = await prisma.profile.findMany({
+    where: { githubUsername: { in: activityEntries.map((entry) => entry.githubUsername) } },
+    include: { user: true },
   });
+  const byLogin = new Map(profiles.map((profile) => [profile.githubUsername, profile]));
 
-  return attachProfiles(grouped);
+  return activityEntries.map((entry, index) => {
+    const profile = byLogin.get(entry.githubUsername);
+    return {
+      ...entry,
+      name: profile?.user.name ?? entry.githubUsername,
+      image: profile?.user.image ?? null,
+      rank: index + 1,
+      isRegistered: Boolean(profile),
+    };
+  });
 }

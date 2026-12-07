@@ -3,9 +3,10 @@ import { createGithubClient, type GithubClient } from "./client";
 
 export interface SyncOptions {
   client?: GithubClient;
+  since?: Date;
 }
 
-/** Registers a project (if new) and syncs its repo metadata, issues/PRs, and releases. */
+/** Registers a project (if new) and syncs its repo metadata and GitHub activity. */
 export async function syncProject(owner: string, repo: string, options: SyncOptions = {}) {
   const client = options.client ?? createGithubClient();
 
@@ -37,12 +38,55 @@ export async function syncProject(owner: string, repo: string, options: SyncOpti
   });
 
   await syncIssuesAndPullRequests(project.id, owner, repo, { client });
+  const now = new Date();
+  const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const since = project.lastCommitSyncedAt && project.lastCommitSyncedAt > monthStart
+    ? project.lastCommitSyncedAt
+    : monthStart;
+  await syncCommits(project.id, owner, repo, { client, since });
+  await prisma.project.update({
+    where: { id: project.id },
+    data: { lastCommitSyncedAt: new Date() },
+  });
   await syncReleases(project.id, owner, repo, { client });
 
   return prisma.project.update({
     where: { id: project.id },
     data: { lastSyncedAt: new Date() },
   });
+}
+
+export async function syncCommits(
+  projectId: string,
+  owner: string,
+  repo: string,
+  options: SyncOptions = {},
+) {
+  const client = options.client ?? createGithubClient();
+
+  for await (const response of client.paginate.iterator(client.repos.listCommits, {
+    owner,
+    repo,
+    per_page: 100,
+    since: options.since?.toISOString(),
+  })) {
+    const commits = response.data.flatMap((commit) => {
+      const authorLogin = commit.author?.login ?? commit.committer?.login;
+      const committedAt = commit.commit.author?.date ?? commit.commit.committer?.date;
+      if (!authorLogin || !committedAt) return [];
+
+      return [{
+        projectId,
+        sha: commit.sha,
+        authorLogin,
+        committedAt: new Date(committedAt),
+      }];
+    });
+
+    if (commits.length > 0) {
+      await prisma.githubCommit.createMany({ data: commits, skipDuplicates: true });
+    }
+  }
 }
 
 /**

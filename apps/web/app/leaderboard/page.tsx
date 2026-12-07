@@ -27,7 +27,7 @@ export default async function LeaderboardPage({
   searchParams: Promise<{ view?: string; project?: string }>;
 }) {
   const { view: rawView, project: projectSlug } = await searchParams;
-  const view: ViewKey = VIEWS.some((v) => v.key === rawView) ? (rawView as ViewKey) : "global";
+  const view: ViewKey = VIEWS.some((v) => v.key === rawView) ? (rawView as ViewKey) : "monthly";
 
   const projects = await prisma.project.findMany({
     select: { id: true, slug: true, name: true },
@@ -43,7 +43,11 @@ export default async function LeaderboardPage({
   return (
     <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
       <h1 className="mb-2 text-3xl font-semibold tracking-tight">Leaderboard</h1>
-      <p className="mb-6 text-muted-foreground">Top contributors across the Olgax Developer Portal ecosystem.</p>
+      <p className="mb-6 text-muted-foreground">
+        {view === "monthly"
+          ? "This month's top contributors, ranked by commits, pushes, and merged pull requests."
+          : "Top contributors across the Olgax Developer Portal ecosystem."}
+      </p>
 
       <div className="mb-6 flex gap-2">
         {VIEWS.map((v) => (
@@ -99,9 +103,9 @@ export default async function LeaderboardPage({
             name: entry.name,
             image: entry.image,
             rank: entry.rank,
-            metric: `${entry.mergedPullRequests} merged PR${entry.mergedPullRequests === 1 ? "" : "s"}`,
+            metric: `${entry.commits} commit${entry.commits === 1 ? "" : "s"} · ${entry.pushes} push${entry.pushes === 1 ? "" : "es"} · ${entry.mergedPullRequests} merged PR${entry.mergedPullRequests === 1 ? "" : "s"}`,
           }))}
-          emptyMessage="No pull requests merged this month yet."
+          emptyMessage="No commits, pushes, or pull requests this month yet."
         />
       )}
 

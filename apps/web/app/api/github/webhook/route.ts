@@ -10,7 +10,7 @@ export async function POST(request: Request) {
     return new Response("Invalid signature", { status: 401 });
   }
 
-  await handleWebhookEvent(event, JSON.parse(body));
+  await handleWebhookEvent(event, JSON.parse(body), request.headers.get("x-github-delivery"));
 
   return new Response("ok");
 }

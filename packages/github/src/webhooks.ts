@@ -20,11 +20,16 @@ interface WebhookRepository {
   owner: { login: string };
 }
 
+interface WebhookPayload {
+  repository?: WebhookRepository;
+  sender?: { login: string };
+}
+
 /**
  * Re-syncs the affected project on relevant webhook events. Simple and correct beats
  * fine-grained incremental updates for now; revisit if sync volume becomes a problem.
  */
-export async function handleWebhookEvent(event: string, payload: { repository?: WebhookRepository }) {
+export async function handleWebhookEvent(event: string, payload: WebhookPayload, deliveryId?: string | null) {
   const handledEvents = new Set(["issues", "pull_request", "pull_request_review", "release", "push"]);
   if (!handledEvents.has(event) || !payload.repository) return;
 
@@ -35,6 +40,17 @@ export async function handleWebhookEvent(event: string, payload: { repository?: 
 
   // Ignore webhooks for repos we aren't tracking.
   if (!project) return;
+
+  if (event === "push" && deliveryId && payload.sender?.login) {
+    await prisma.githubPush.createMany({
+      data: [{
+        deliveryId,
+        pusherLogin: payload.sender.login,
+        projectId: project.id,
+      }],
+      skipDuplicates: true,
+    });
+  }
 
   await syncProject(owner.login, repo);
 }

@@ -140,10 +140,13 @@ model Project {
   forksCount      Int       @default(0)
   defaultBranch   String    @default("main")
   lastSyncedAt    DateTime?
+  lastCommitSyncedAt DateTime?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
   issues      GithubIssue[]
+  commits     GithubCommit[]
+  pushes      GithubPush[]
   releases    GithubRelease[]
   maintainers ProjectMaintainer[]
   proposals   ProjectProposal[]
@@ -205,6 +208,32 @@ model GithubReview {
 
   issueId String
   issue   GithubIssue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+}
+
+model GithubCommit {
+  id           String   @id @default(uuid())
+  sha          String
+  authorLogin  String
+  committedAt  DateTime
+  createdAt    DateTime @default(now())
+
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, sha])
+  @@index([authorLogin, committedAt])
+}
+
+model GithubPush {
+  id          String   @id @default(uuid())
+  deliveryId  String   @unique
+  pusherLogin String
+  pushedAt    DateTime @default(now())
+
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([pusherLogin, pushedAt])
 }
 
 model GithubRelease {
