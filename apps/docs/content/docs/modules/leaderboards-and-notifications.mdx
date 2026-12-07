@@ -10,12 +10,11 @@ throughout the platform. `/leaderboard` opens on the monthly view by default:
 
 - `getGlobalLeaderboard()` — ranks `Profile` rows by XP
 - `getProjectLeaderboard(projectId)` — ranks contributors by merged PRs in one project
-- `getMonthlyLeaderboard()` — ranks the current calendar month's commits, pushes, and merged PRs
+- `getMonthlyLeaderboard()` — ranks the current calendar month's commits and merged PRs
 - `getUniversityLeaderboard()` — ranks universities by contributors' combined XP
 
 Leaderboard results are computed on read. Monthly commits are synced from tracked repositories;
-push counts are recorded from GitHub `push` webhooks, so push tracking requires the webhook
-configuration described in the GitHub integration guide.
+each commit and merged PR contributes one point to the monthly ranking.
 
 ## Notifications
 

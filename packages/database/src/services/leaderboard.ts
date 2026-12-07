@@ -132,7 +132,6 @@ export interface MonthlyLeaderboardEntry {
   name: string | null;
   image: string | null;
   commits: number;
-  pushes: number;
   mergedPullRequests: number;
   rank: number;
   isRegistered: boolean;
@@ -178,16 +177,11 @@ export async function getMonthlyLeaderboard(limit = 50): Promise<MonthlyLeaderbo
   const startOfMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
   const botFilter = { not: { endsWith: "[bot]" } };
 
-  const [commitRows, pushRows, mergedPRRows] = await Promise.all([
+  const [commitRows, mergedPRRows] = await Promise.all([
     prisma.githubCommit.groupBy({
       by: ["authorLogin"],
       where: { committedAt: { gte: startOfMonth }, authorLogin: botFilter },
       _count: { authorLogin: true },
-    }),
-    prisma.githubPush.groupBy({
-      by: ["pusherLogin"],
-      where: { pushedAt: { gte: startOfMonth }, pusherLogin: botFilter },
-      _count: { pusherLogin: true },
     }),
     prisma.githubIssue.groupBy({
       by: ["authorLogin"],
@@ -204,13 +198,12 @@ export async function getMonthlyLeaderboard(limit = 50): Promise<MonthlyLeaderbo
   const activityByLogin = new Map<string, Omit<MonthlyLeaderboardEntry, "rank" | "name" | "image" | "isRegistered">>();
   const addActivity = (
     login: string,
-    activity: "commits" | "pushes" | "mergedPullRequests",
+    activity: "commits" | "mergedPullRequests",
     count: number,
   ) => {
     const entry = activityByLogin.get(login) ?? {
       githubUsername: login,
       commits: 0,
-      pushes: 0,
       mergedPullRequests: 0,
     };
     entry[activity] = count;
@@ -218,12 +211,11 @@ export async function getMonthlyLeaderboard(limit = 50): Promise<MonthlyLeaderbo
   };
 
   for (const row of commitRows) addActivity(row.authorLogin, "commits", row._count.authorLogin);
-  for (const row of pushRows) addActivity(row.pusherLogin, "pushes", row._count.pusherLogin);
   for (const row of mergedPRRows) addActivity(row.authorLogin, "mergedPullRequests", row._count.authorLogin);
 
   const activityEntries = [...activityByLogin.values()]
     .sort((a, b) =>
-      (b.commits + b.pushes + b.mergedPullRequests) - (a.commits + a.pushes + a.mergedPullRequests),
+      (b.commits + b.mergedPullRequests) - (a.commits + a.mergedPullRequests),
     )
     .slice(0, limit);
   const profiles = await prisma.profile.findMany({
