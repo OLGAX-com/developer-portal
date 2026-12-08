@@ -131,8 +131,7 @@ export interface MonthlyLeaderboardEntry {
   githubUsername: string;
   name: string | null;
   image: string | null;
-  commits: number;
-  mergedPullRequests: number;
+  xp: number;
   rank: number;
   isRegistered: boolean;
 }
@@ -175,63 +174,80 @@ export async function getProjectLeaderboard(projectId: string, limit = 50): Prom
 export async function getMonthlyLeaderboard(limit = 50): Promise<MonthlyLeaderboardEntry[]> {
   const now = new Date();
   const startOfMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const endOfMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+  const month = { gte: startOfMonth, lt: endOfMonth };
   const botFilter = { not: { endsWith: "[bot]" } };
 
-  const [commitRows, mergedPRRows] = await Promise.all([
-    prisma.githubCommit.groupBy({
-      by: ["authorLogin"],
-      where: { committedAt: { gte: startOfMonth }, authorLogin: botFilter },
-      _count: { authorLogin: true },
-    }),
+  const [mergedPRRows, issueRows, reviewRows, otherXpRows] = await Promise.all([
     prisma.githubIssue.groupBy({
       by: ["authorLogin"],
       where: {
         isPullRequest: true,
         isMerged: true,
-        mergedAt: { gte: startOfMonth },
+        mergedAt: month,
         authorLogin: botFilter,
       },
       _count: { authorLogin: true },
     }),
+    prisma.githubIssue.groupBy({
+      by: ["authorLogin"],
+      where: { isPullRequest: false, openedAt: month, authorLogin: botFilter },
+      _count: { authorLogin: true },
+    }),
+    prisma.githubReview.groupBy({
+      by: ["reviewerLogin"],
+      where: { submittedAt: month, reviewerLogin: botFilter },
+      _count: { reviewerLogin: true },
+    }),
+    prisma.xpEntry.groupBy({
+      by: ["userId"],
+      where: {
+        createdAt: month,
+        sourceType: { notIn: ["GithubIssue:merged", "GithubIssue:opened", "GithubReview"] },
+      },
+      _sum: { amount: true },
+    }),
   ]);
 
-  const activityByLogin = new Map<string, Omit<MonthlyLeaderboardEntry, "rank" | "name" | "image" | "isRegistered">>();
-  const addActivity = (
-    login: string,
-    activity: "commits" | "mergedPullRequests",
-    count: number,
-  ) => {
-    const entry = activityByLogin.get(login) ?? {
-      githubUsername: login,
-      commits: 0,
-      mergedPullRequests: 0,
-    };
-    entry[activity] = count;
-    activityByLogin.set(login, entry);
+  const xpByLogin = new Map<string, number>();
+  const addXp = (login: string, amount: number) => {
+    xpByLogin.set(login, (xpByLogin.get(login) ?? 0) + amount);
   };
 
-  for (const row of commitRows) addActivity(row.authorLogin, "commits", row._count.authorLogin);
-  for (const row of mergedPRRows) addActivity(row.authorLogin, "mergedPullRequests", row._count.authorLogin);
+  for (const row of mergedPRRows) addXp(row.authorLogin, row._count.authorLogin * XP_PER_MERGED_PR);
+  for (const row of issueRows) addXp(row.authorLogin, row._count.authorLogin * XP_PER_ISSUE_OPENED);
+  for (const row of reviewRows) addXp(row.reviewerLogin, row._count.reviewerLogin * XP_PER_REVIEW);
 
-  const activityEntries = [...activityByLogin.values()]
-    .sort((a, b) =>
-      (b.commits + b.mergedPullRequests) - (a.commits + a.mergedPullRequests),
-    )
-    .slice(0, limit);
   const profiles = await prisma.profile.findMany({
-    where: { githubUsername: { in: activityEntries.map((entry) => entry.githubUsername) } },
+    where: {
+      OR: [
+        { githubUsername: { in: [...xpByLogin.keys()] } },
+        { userId: { in: otherXpRows.map((row) => row.userId) }, githubUsername: { not: null } },
+      ],
+    },
     include: { user: true },
   });
   const byLogin = new Map(profiles.map((profile) => [profile.githubUsername, profile]));
+  const byUserId = new Map(profiles.map((profile) => [profile.userId, profile]));
 
-  return activityEntries.map((entry, index) => {
-    const profile = byLogin.get(entry.githubUsername);
-    return {
-      ...entry,
-      name: profile?.user.name ?? entry.githubUsername,
-      image: profile?.user.image ?? null,
-      rank: index + 1,
-      isRegistered: Boolean(profile),
-    };
-  });
+  for (const row of otherXpRows) {
+    const login = byUserId.get(row.userId)?.githubUsername;
+    if (login) addXp(login, row._sum.amount ?? 0);
+  }
+
+  return [...xpByLogin.entries()]
+    .filter(([, xp]) => xp > 0)
+    .sort(([loginA, xpA], [loginB, xpB]) => xpB - xpA || loginA.localeCompare(loginB))
+    .slice(0, limit)
+    .map(([githubUsername, xp], index) => {
+      const profile = byLogin.get(githubUsername);
+      return {
+        githubUsername,
+        xp,
+        name: profile?.user.name ?? githubUsername,
+        image: profile?.user.image ?? null,
+        rank: index + 1,
+        isRegistered: Boolean(profile),
+      };
+    });
 }

@@ -45,7 +45,7 @@ export default async function LeaderboardPage({
       <h1 className="mb-2 text-3xl font-semibold tracking-tight">Leaderboard</h1>
       <p className="mb-6 text-muted-foreground">
         {view === "monthly"
-          ? "This month's top contributors, ranked by commits and merged pull requests."
+          ? "This month's top contributors, ranked by XP earned."
           : "Top contributors across the Olgax Developer Portal ecosystem."}
       </p>
 
@@ -103,9 +103,9 @@ export default async function LeaderboardPage({
             name: entry.name,
             image: entry.image,
             rank: entry.rank,
-            metric: `${entry.commits} commit${entry.commits === 1 ? "" : "s"} · ${entry.mergedPullRequests} merged PR${entry.mergedPullRequests === 1 ? "" : "s"}`,
+            metric: `${entry.xp} XP`,
           }))}
-          emptyMessage="No commits or merged pull requests this month yet."
+          emptyMessage="No XP earned this month yet."
         />
       )}
 

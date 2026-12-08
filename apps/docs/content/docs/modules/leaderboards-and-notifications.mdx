@@ -10,11 +10,13 @@ throughout the platform. `/leaderboard` opens on the monthly view by default:
 
 - `getGlobalLeaderboard()` — ranks `Profile` rows by XP
 - `getProjectLeaderboard(projectId)` — ranks contributors by merged PRs in one project
-- `getMonthlyLeaderboard()` — ranks the current calendar month's commits and merged PRs
+- `getMonthlyLeaderboard()` — ranks contributors by XP earned in the current UTC calendar month
 - `getUniversityLeaderboard()` — ranks universities by contributors' combined XP
 
-Leaderboard results are computed on read. Monthly commits are synced from tracked repositories;
-each commit and merged PR contributes one point to the monthly ranking.
+Leaderboard results are computed on read. Monthly GitHub activity is counted by its actual
+date, including merged PRs (25 XP), opened issues (10 XP), and reviews (15 XP), using the
+same rates as activity XP. Mission and other non-GitHub XP awards count when awarded. GitHub
+activity is counted once even if its XP ledger entry is created later. Commits do not award XP.
 
 ## Notifications
 
